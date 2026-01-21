@@ -6,17 +6,11 @@ import cv2
 from rembg import remove
 from PIL import Image, ImageOps, ImageEnhance
 
-# ==========================================
-# KONFIGURACJA
-# ==========================================
 TARGET_HD_WIDTH = 3800
 
 # 45 seems valid for now
 MIN_CAT_SIZE_PX = 45 
 
-# ==========================================
-# NARZĘDZIA POMOCNICZE
-# ==========================================
 
 def ask_user_yes_no(question):
     while True:
@@ -58,9 +52,6 @@ def colorize_dynamic_fast(img_rgba, color_rgb):
 def get_mse_error_fast(arr1, arr2):
     return np.mean((arr1 - arr2) ** 2)
 
-# ==========================================
-# ETAP 1: SUROWCE
-# ==========================================
 def process_images_interactive():
     base_folder = "input"
     output_folder = os.path.join(base_folder, "processed")
@@ -96,13 +87,9 @@ def process_images_interactive():
         
     return processed_files
 
-# ==========================================
-# ETAP 3: AI + LIVE (LOGIKA FAZOWA)
-# ==========================================
 def ai_paint_details(target_path, source_path, output_path, iterations=50000):
     final_output = get_unique_filename(output_path)
     
-    # 1. Przygotowanie obrazów
     print("\n--- Inicjalizacja HD ---")
     target_original = Image.open(target_path).convert("RGB")
     source_raw = Image.open(source_path).convert("RGBA")
@@ -112,24 +99,19 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
     target_hd = resize_proportional(target_original, TARGET_HD_WIDTH)
     w, h = target_hd.size
     
-    # 2. Tło startowe (puste)
     target_arr = np.array(target_hd).astype(np.float32)
     avg_color = target_arr.mean(axis=(0, 1)).astype(int)
     current_canvas = Image.new("RGBA", (w, h), tuple(avg_color) + (255,))
     current_arr = np.array(current_canvas.convert("RGB")).astype(np.float32)
 
-    # 3. Przygotowanie siatki "Dużych Kotów" (Podkład)
     print("Przygotowanie fazy wypełniania...")
-    # --- ZMIANA: Koty startowe są teraz OGROMNE (40% szerokości) ---
     big_cat_w = int(w * 0.40) 
-    # --- ZMIANA: Bardzo gęsty krok (duży overlap), żeby nie było dziur ---
     step = int(big_cat_w * 0.25) 
     
     fill_queue = []
     # Generujemy listę punktów do wypełnienia
-    for y in range(-step, h + step, step): # Zaczynamy wcześniej i kończymy później dla pewności
+    for y in range(-step, h + step, step):
         for x in range(-step, w + step, step):
-            # Większy jitter dla większych kotów
             jx = x + random.randint(-100, 100)
             jy = y + random.randint(-100, 100)
             fill_queue.append((jx, jy))
@@ -137,13 +119,12 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
     # Mieszamy kolejność
     random.shuffle(fill_queue)
     
-    # Przygotowujemy przeskalowanego dużego kota raz (optymalizacja)
     big_cat_template = resize_proportional(source_obj, big_cat_w)
     
     print(f"Liczba GIGANTYCZNYCH kotów do wstawienia na start: {len(fill_queue)}")
 
     # --- OKNO PODGLĄDU ---
-    WINDOW_NAME = "AI ARTIST VIEW (HD)"
+    WINDOW_NAME = "ImageDreamer"
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_TOPMOST, 1)
 
@@ -156,15 +137,14 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
         cv2.imshow(WINDOW_NAME, preview_small)
 
     print("\n" + "="*50)
-    print("GOTOWE. Otwieram puste okno.")
-    print("Wciśnij SPACJĘ, aby zobaczyć magię!")
+    print("GOTOWE.")
+    print("Wciśnij SPACJĘ")
     print("="*50 + "\n")
     
     show_preview(current_arr)
     cv2.waitKey(0)
     cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_TOPMOST, 0)
 
-    # --- PĘTLA GŁÓWNA ---
     accepted = 0
     max_detail_size = int(w * 0.12)
     
@@ -174,7 +154,7 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
         
         for i in range(total_loops):
             
-            # === FAZA 1: WYPEŁNIANIE TŁA (SZYBKA IAGRESYWNA) ===
+            # WYPEŁNIANIE TŁA (SZYBKA I AGRESYWNA) ===
             if fill_queue:
                 cx, cy = fill_queue.pop()
                 # Zabezpieczenie krawędzi (ale pozwalamy wyjść trochę poza ekran)
@@ -192,7 +172,7 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
                 
                 is_fill_phase = True
             
-            # === FAZA 2: DETALOWANIE (PRECYZYJNA) ===
+            # DETALOWANIE
             else:
                 is_fill_phase = False
                 cx = random.randint(0, w - 1)
@@ -204,7 +184,7 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
                 tile = tile.rotate(random.randint(0, 360), expand=True, resample=Image.NEAREST)
                 tile = colorize_dynamic_fast(tile, target_color)
 
-            # --- WKLEJANIE (wspólne dla obu faz) ---
+            # WKLEJANIE
             px = int(cx - tile.width // 2)
             py = int(cy - tile.height // 2)
 
@@ -223,7 +203,7 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
             alpha = np.dstack((alpha, alpha, alpha))
             region_test = (tile_crop[:, :, :3] * alpha) + (region_current * (1.0 - alpha))
 
-            # DECYZJA: Czy akceptujemy zmianę?
+            # decyzja czy akceptujemy zmianę?
             if is_fill_phase:
                 # W fazie wypełniania AKCEPTUJEMY WSZYSTKO
                 current_arr[by1:by2, bx1:bx2] = region_test
@@ -256,7 +236,7 @@ def ai_paint_details(target_path, source_path, output_path, iterations=50000):
     print(f"\nZapisywanie: {final_output}")
     final_img = Image.fromarray(np.clip(current_arr, 0, 255).astype(np.uint8))
     final_img.save(final_output)
-    print("GOTOWE!")
+    print("gotowe!")
 
 if __name__ == "__main__":
     processed = process_images_interactive()
